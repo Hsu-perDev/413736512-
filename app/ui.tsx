@@ -7,10 +7,16 @@ import {
   type Prefs,
   type Job,
   type Status,
-  activePerson,
 } from "@/lib/team";
+import { assignment, supervision, patrolStops } from "@/lib/supervisor";
+export { assignment } from "@/lib/supervisor";
 import {
   Users,
+  Footprints,
+  Play,
+  Pause,
+  ChevronRight,
+  ShieldCheck,
   Activity,
   Sparkles,
   Minus,
@@ -112,24 +118,6 @@ export function Pill({ state }: { state: Status }) {
       {states[state]}
     </span>
   );
-}
-export function assignment(d: Data, i: number) {
-  const items = d.jobs.filter((t) => t.team.includes(i) && t.status !== "done");
-  const current =
-    items.find((t) => t.status === "active" && activePerson(t) === i) ||
-    items.find((t) => t.status === "waiting" || t.status === "active") ||
-    items.find((t) => t.status === "review");
-  return {
-    items,
-    current,
-    kind: !current
-      ? "idle"
-      : current.status === "review"
-        ? "review"
-        : current.status === "active" && activePerson(current) === i
-          ? "active"
-          : "waiting",
-  };
 }
 export function memberStatus(k: string) {
   return k === "idle"
@@ -389,6 +377,38 @@ export function OfficeView({
     [full, setFull] = useState(false),
     [pat, pet] = useState(false),
     [drag, grab] = useState(false);
+  const [patrol, setPatrol] = useState(false);
+  const [stop, setStop] = useState(0);
+  const [inspecting, setInspecting] = useState(false);
+  const [walking, setWalking] = useState(false);
+  const [direction, setDirection] = useState(1);
+  const previousStop = useRef(0);
+  const checkpoint = patrolStops[stop];
+  const observed = assignment(d, checkpoint.member);
+  const counts = supervision(d);
+  const nextStop = () => {
+    setInspecting(true);
+    setStop(n => (n + 1) % patrolStops.length);
+  };
+  const togglePatrol = () => {
+    if (patrol) { setPatrol(false); return; }
+    setPatrol(true);
+    nextStop();
+  };
+  useEffect(() => {
+    if (!patrol) return;
+    const timer = window.setInterval(nextStop, 4900);
+    return () => window.clearInterval(timer);
+  }, [patrol]);
+  useEffect(() => {
+    if (previousStop.current === stop) return;
+    setDirection(patrolStops[stop].x >= patrolStops[previousStop.current].x ? 1 : -1);
+    previousStop.current = stop;
+    if (!motion) { setWalking(false); return; }
+    setWalking(true);
+    const timer = window.setTimeout(() => setWalking(false), 1350);
+    return () => window.clearTimeout(timer);
+  }, [stop, motion]);
   const pointers = useRef(new Map<number, Point>()),
     start = useRef({ x: 0, y: 0, dist: 0, z: 1 }),
     stage = useRef<HTMLDivElement>(null),
@@ -520,7 +540,7 @@ export function OfficeView({
                     } as CSSProperties
                   }
                   className={
-                    "actor a" + i + " " + kind + (focus === i ? " hot" : "")
+                    "actor a" + i + " " + kind + ((focus === i || (inspecting && checkpoint.member === i)) ? " hot" : "")
                   }
                 >
                   <img
@@ -537,7 +557,7 @@ export function OfficeView({
                 </div>
                 <button
                   className={
-                    "hit hit" + i + " " + kind + (focus === i ? " hot" : "")
+                    "hit hit" + i + " " + kind + ((focus === i || (inspecting && checkpoint.member === i)) ? " hot" : "")
                   }
                   style={
                     {
@@ -556,7 +576,7 @@ export function OfficeView({
                   onBlur={() => hot(-1)}
                   onClick={() => spotlight(i)}
                 >
-                  {(labels || focus === i || kind === "active") && (
+                  {(labels || focus === i || kind === "active" || (inspecting && checkpoint.member === i)) && (
                     <span className="tag">
                       <i />
                       {short(p.name, 9)}
@@ -567,6 +587,20 @@ export function OfficeView({
               </React.Fragment>
             );
           })}
+          <button
+            className={"owner-actor " + (walking && motion ? "walking" : "")}
+            style={{ left: checkpoint.x + "%", top: checkpoint.y + "%", "--facing": direction } as CSSProperties}
+            title={patrol ? "停止主管巡視" : "開始主管巡視"}
+            aria-label={d.prefs.me + "，辦公室主管，" + (patrol ? "停止巡視" : "開始巡視")}
+            aria-pressed={patrol}
+            onClick={togglePatrol}
+          >
+            <span className="owner-shadow" /><span className="owner-hit" />
+            <img className="owner-idle" src="/images/owner-idle.webp" alt="" draggable={false} />
+            <img className="owner-stride" src="/images/owner-walk.webp" alt="" draggable={false} />
+            <img className="owner-step" src="/images/owner-step.webp" alt="" draggable={false} />
+            <span className="owner-tag"><ShieldCheck size={13} />{short(d.prefs.me, 8)}・主管</span>
+          </button>
           <button
             className="cat"
             aria-label="摸摸辦公室的貓"
@@ -642,6 +676,18 @@ export function OfficeView({
             </button>
           </div>
         </div>
+        <div className="patrol-dock">
+          <button className={"patrol-toggle " + (patrol ? "on" : "")} onClick={togglePatrol} aria-pressed={patrol}>
+            {patrol ? <Pause size={15} /> : <Footprints size={17} />}
+            {patrol ? "停止巡視" : "主管巡視"}
+          </button>
+          {inspecting && (
+            <button className="patrol-now" onClick={() => observed.current ? visit(observed.current!.id) : person(checkpoint.member)} title="查看巡視對象的實際任務">
+              <span>{d.prefs.people[checkpoint.member].name}・{memberStatus(observed.kind)}</span>
+              <ChevronRight size={14} />
+            </button>
+          )}
+        </div>
         <div className="tools right">
           <div className="group">
             <button
@@ -669,6 +715,30 @@ export function OfficeView({
         )}
       </div>
       <aside className="sidebar">
+        <section className="panel supervisor-panel" aria-label="主管巡視">
+          <div className="supervisor-title">
+            <Face i={5} size={40} />
+            <div><h2>{d.prefs.me}・主管</h2><span>{patrol ? "正在巡視工作室" : "隨時掌握團隊進度"}</span></div>
+            <span className={"supervisor-presence " + (patrol ? "on" : "")}><i />{patrol ? "巡視中" : "待命"}</span>
+          </div>
+          <div className="supervisor-counts">
+            {([["active","工作中"],["waiting","等待中"],["review","待審核"],["idle","待命"]] as const).map(([key,label]) => (
+              <div key={key} className={key}><b>{counts[key]}</b><span>{label}</span></div>
+            ))}
+          </div>
+          {inspecting && (
+            <button className="supervisor-observed" onClick={() => observed.current ? visit(observed.current!.id) : person(checkpoint.member)}>
+              <Face i={checkpoint.member} size={31} />
+              <span><b>{d.prefs.people[checkpoint.member].name}・{memberStatus(observed.kind)}</b>
+              <small>{observed.current ? short(observed.current.title, 25) : "目前無未完成任務"}</small></span>
+              <ChevronRight size={16} />
+            </button>
+          )}
+          <div className="supervisor-actions">
+            <button className="supervisor-start" onClick={togglePatrol} aria-pressed={patrol}>{patrol ? <Pause size={15} /> : <Play size={15} />}{patrol ? "停止巡視" : "開始巡視"}</button>
+            <button className="supervisor-next" onClick={nextStop}>巡視下一位 <ChevronRight size={15} /></button>
+          </div>
+        </section>
         <Team
           data={d}
           open={spotlight}

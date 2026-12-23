@@ -578,3 +578,10 @@ if mode in ['hall','table','guests','march']:
    else:
     for n,pose in enumerate(['walk','step']):
      push((0,0,0),68);human(i,pose);pop();render('go%d-%d'%(i,n));clearhuman(old)
+if mode=='supervisor':
+ base();sc.render.resolution_y=W;sc.camera.data.ortho_scale=2.64
+ sc.camera.location+=Vector((0,0,1.18-1.758))
+ old=set(sc.objects)
+ for name,pose in [('idle','stay'),('walk','walk'),('step','step')]:
+  push((0,0,0),0);human(5,pose);pop()
+  render('owner-'+name);clearhuman(old)

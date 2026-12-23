@@ -2742,3 +2742,69 @@ details .textLink {
 
 /* The simplified office offers two execution modes at every viewport. */
 .picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.picker button{font-size:.88rem;justify-content:center;min-height:42px;white-space:nowrap}.picker button:first-child{flex:1}
+
+/* The owner is a separate, independently clickable actor in the aisle. */
+.owner-actor {
+  position: absolute; width: 15.95166%; aspect-ratio: 1;
+  transform: translate(-50%, -89.8%); z-index: 3;
+  pointer-events: none; overflow: visible; border-radius: 40%;
+  transition: left 1.28s linear, top 1.28s linear;
+  outline-offset: 3px;
+}
+.owner-actor:active:not(:disabled) { transform: translate(-50%,-89.8%); }
+.owner-actor img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform: scaleX(var(--facing,1)); pointer-events:none; }
+.owner-shadow { position: absolute; left: 35%; top: 85%; width: 30%; height: 9%; background: #55492c45; filter: blur(3px); border-radius: 50%; }
+.owner-actor .owner-stride, .owner-actor .owner-step { opacity: 0; }
+.owner-actor.walking .owner-idle { opacity: 0; }
+.owner-actor.walking .owner-stride { animation: owner-stride .44s steps(1,end) infinite; }
+.owner-actor.walking .owner-step { animation: owner-stride .44s steps(1,end) infinite reverse; }
+@keyframes owner-stride { 0%, 49% {opacity:1} 50%, 100% {opacity:0} }
+.owner-tag {
+  position: absolute; top: 0; left: 50%; transform: translate(-50%,-25%) scale(calc(1 / var(--z)));
+  border: 1px solid #f0cf84; border-radius: 10px;
+  color: #5e4617; font-size: clamp(10px,1.3cqw,13px); font-weight: 760;
+  background: #fff8e5; padding: 5px 8px; box-shadow: 0 3px 7px #543d2130;
+  display: inline-flex; align-items:center; gap:4px; white-space:nowrap;
+}
+.owner-actor:hover .owner-tag, .owner-actor:focus-visible .owner-tag { background:#ffe6a2; }
+.patrol-dock { position:absolute; z-index:4; top:clamp(24px,3.5vh,42px); right:16px; display:flex; flex-direction:column; align-items:flex-end; gap:5px; }
+.hiddenbar .patrol-dock { right:calc(var(--space) + 50px); }
+.patrol-toggle,.patrol-now { display:flex; align-items:center; gap:6px; padding:8px 12px; border:1px solid #decfaa; border-radius:12px; background:#fff9ec; color:#78591d; font-weight:700; font-size:.82rem; box-shadow:var(--soft); }
+.patrol-toggle.on { color:#fff; background:#8a6828; border-color:#8a6828; }
+.patrol-now { padding:6px 9px; font-weight:600; background:#fff; color:#4c675c; }
+.supervisor-panel { padding:16px !important; }
+.supervisor-title { display:flex; align-items:center; gap:9px; }
+.supervisor-title h2 {font-size:.98rem; line-height:1.35;}
+.supervisor-title div>span {font-size:.72rem; color:#6f8179;}
+.supervisor-presence {margin-left:auto; display:flex; align-items:center; gap:4px; font-size:.69rem; color:#7a6c51; background:#f8f1e2; padding:4px 7px; border-radius:8px; white-space:nowrap;}
+.supervisor-presence i {width:6px;height:6px;border-radius:50%;background:#a58a50;}
+.supervisor-presence.on {background:#e7f5eb;color:#197552;}
+.supervisor-presence.on i {background:#19a571;animation:pulse 1.2s ease infinite;}
+.supervisor-counts {display:grid; grid-template-columns:repeat(4,1fr); gap:5px; margin:12px 0 10px;}
+.supervisor-counts div {display:flex; flex-direction:column; align-items:center; border-radius:9px; background:#f2f4f1; padding:6px 3px; color:#64746c; gap:1px;}
+.supervisor-counts div.active {background:#e4f5ea;color:#16734e;}
+.supervisor-counts div.waiting {background:#fff2d7;color:#91651a;}
+.supervisor-counts div.review {background:#e7efff;color:#4162a1;}
+.supervisor-counts b {font-size:1.05rem;line-height:1.2;}
+.supervisor-counts span {font-size:.68rem;white-space:nowrap;}
+.supervisor-observed {width:100%;display:flex;align-items:center;text-align:left;gap:6px;background:#f4f7f3;border-radius:10px;padding:7px;margin-bottom:9px;}
+.supervisor-observed>span:nth-child(2) {flex:1;min-width:0;}
+.supervisor-observed b,.supervisor-observed small {display:block;font-size:.74rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.supervisor-observed small {font-size:.69rem;color:#61756c;}
+.supervisor-actions {display:flex;align-items:center;gap:7px;}
+.supervisor-actions button {flex:1;display:flex;justify-content:center;align-items:center;gap:5px;font-size:.75rem;font-weight:700;white-space:nowrap;border-radius:10px;padding:8px 5px;}
+.supervisor-start {background:#96702b;color:#fff;}
+.supervisor-next {background:#f4eee0;color:#78591d;}
+.still .owner-actor {transition:none;}
+.still .owner-actor img {animation:none;}
+@media(max-width:700px) {
+  .patrol-dock {top:auto;bottom:64px;right:12px;gap:4px;}
+  .patrol-toggle {font-size:.7rem;padding:6px 9px;}
+  .patrol-now {font-size:.68rem;padding:5px 7px;}
+  .owner-tag {padding:3px 5px;gap:2px;}
+  .owner-tag svg {width:10px;height:10px;}
+}
+@media(prefers-reduced-motion:reduce) { .owner-actor {transition:none;} .owner-actor.walking .owner-idle {opacity:1;} .owner-actor.walking .owner-stride,.owner-actor.walking .owner-step {animation:none;opacity:0;} }
+
+.owner-hit {position:absolute;left:25%;top:5%;width:50%;height:85%;pointer-events:auto;z-index:1;}
+.owner-tag {pointer-events:auto;z-index:2;}

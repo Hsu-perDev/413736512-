@@ -25,7 +25,7 @@ globalThis.fixture = {
 await esbuild.build({
   stdin: {
     contents:
-      'export * as rpc from "./app/mcp/route";export * as ui from "./app/api/desk/route";export * as cloud from "./app/api/cloud/route"',
+      'export * as rpc from "./app/mcp/route";export * as ui from "./app/api/desk/route";export * as cloud from "./app/api/cloud/route";export * as supervisor from "./lib/supervisor"',
     resolveDir: process.cwd(),
   },
   plugins: [
@@ -48,7 +48,7 @@ await esbuild.build({
   platform: "node",
   outfile: "work/bundle.mjs",
 });
-const { rpc, ui, cloud } = await import("../work/bundle.mjs");
+const { rpc, ui, cloud, supervisor } = await import("../work/bundle.mjs");
 async function json(data, user = "owner") {
   const r = await ui.POST(
     new Request("https://loft.test/api/desk", {
@@ -203,3 +203,16 @@ assert(stages[1].body.messages[0].content.includes("測試交付 1"));
 assert(stages[5].body.messages[1].content.includes("測試交付 5"));
 assert.equal((await step(project))[0],409);
 console.log("Passed: six real route stages with mocked provider responses, cross-account isolation, rate-limit recovery, handoff context, credential non-persistence, final delivery");
+
+// Supervisor counts reflect actual task ownership and handoff, not animation.
+const sj = { ...done.job, status: "active", step: 0, team: [3,0] };
+let sd = { prefs: {}, jobs:[sj] };
+assert.deepEqual(supervisor.supervision(sd), {active:1,waiting:1,review:0,idle:3});
+assert.equal(supervisor.assignment(sd,3).current.id,sj.id);
+assert.equal(supervisor.assignment(sd,0).kind,"waiting");
+sd = {...sd,jobs:[{...sj,status:"review"}]};
+assert.deepEqual(supervisor.supervision(sd),{active:0,waiting:0,review:2,idle:3});
+sd = {...sd,jobs:[{...sj,status:"done"}]};
+assert.deepEqual(supervisor.supervision(sd),{active:0,waiting:0,review:0,idle:5});
+assert.equal(new Set(supervisor.patrolStops.map(s=>s.member)).size,5);
+console.log("Supervisor task counts and all five patrol targets verified");
