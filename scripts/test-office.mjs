@@ -2,11 +2,17 @@ import { mkdirSync } from "node:fs";
 mkdirSync("work", { recursive: true });
 import esbuild from "esbuild";
 import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
+import { readFileSync,writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 const db = new DatabaseSync(":memory:");
 db.exec(readFileSync("drizzle/0000_lyrical_scrambler.sql", "utf8"));
+const assets=new Map();
 globalThis.fixture = {
+  BUCKET:{
+    async put(key,bytes){assets.set(key,new Uint8Array(bytes));},
+    async get(key){return assets.has(key)?{body:new Response(assets.get(key)).body}:null;},
+    async delete(key){for(const k of Array.isArray(key)?key:[key])assets.delete(k);}
+  },
   DB: {
     prepare(q) {
       const s = db.prepare(q);
@@ -25,7 +31,7 @@ globalThis.fixture = {
 await esbuild.build({
   stdin: {
     contents:
-      'export * as rpc from "./app/mcp/route";export * as ui from "./app/api/desk/route";export * as cloud from "./app/api/cloud/route";export * as supervisor from "./lib/supervisor"',
+      'export * as rpc from "./app/mcp/route";export * as ui from "./app/api/desk/route";export * as cloud from "./app/api/cloud/route";export * as supervisor from "./lib/supervisor";export * as design from "./lib/design";export * as files from "./lib/projectAssets";export * as raster from "./app/api/artifact/route"',
     resolveDir: process.cwd(),
   },
   plugins: [
@@ -48,7 +54,7 @@ await esbuild.build({
   platform: "node",
   outfile: "work/bundle.mjs",
 });
-const { rpc, ui, cloud, supervisor } = await import("../work/bundle.mjs");
+const { rpc, ui, cloud, supervisor, design, files, raster } = await import("../work/bundle.mjs");
 async function json(data, user = "owner") {
   const r = await ui.POST(
     new Request("https://loft.test/api/desk", {
@@ -76,7 +82,7 @@ async function mcp(name, args = {}, user = "owner", method = "tools/call") {
   return o.content && !o.isError ? JSON.parse(o.content[0].text) : o;
 }
 assert.equal((await json({}, ""))[0], 401);
-assert.equal((await mcp("", {}, "", "tools/list")).tools.length, 4);
+assert.equal((await mcp("", {}, "", "tools/list")).tools.length, 6);
 assert.equal(
   (await mcp("", {}, "", "server/discover")).supportedVersions[0],
   "2026-07-28",
@@ -216,3 +222,40 @@ sd = {...sd,jobs:[{...sj,status:"done"}]};
 assert.deepEqual(supervisor.supervision(sd),{active:0,waiting:0,review:0,idle:5});
 assert.equal(new Set(supervisor.patrolStops.map(s=>s.member)).size,5);
 console.log("Supervisor task counts and all five patrol targets verified");
+
+// Visual deliverables, access controls, valid design enforcement, revision scope and export.
+let [code,studio]=await json({op:"new",title:"畢展測試",brief:"策展與主視覺",project:true,visual:true,team:[0,1,2,3,4],mode:"chat"});
+assert.equal(code,200);
+const sid=studio.job.id;
+let st=await mcp("begin_loft_task",{id:sid,rev:studio.job.rev});
+st=await mcp("submit_loft_work",{id:sid,rev:st.rev,by:0,text:"策展成品與驗收"});
+st=await mcp("submit_loft_work",{id:sid,rev:st.rev,by:1,text:"展場設計動線"});
+assert.equal(st.by,2);assert(st.assignment.includes("loft-design"));
+assert.equal((await mcp("submit_loft_work",{id:sid,rev:st.rev,by:2,text:"只是設計建議，沒有成品"})).isError,true);
+const invalid=await mcp("attach_loft_image",{id:sid,rev:st.rev,name:"fake",mime:"image/png",base64:Buffer.from("<svg>bad</svg>").toString("base64")});
+assert.equal(invalid.isError,true);
+const png="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD9sAAAAASUVORK5CYII=";
+assert.equal((await mcp("attach_loft_image",{id:sid,rev:st.rev,name:"sample.png",mime:"image/png",base64:png},"other")).isError,true);
+st=await mcp("attach_loft_image",{id:sid,rev:st.rev,name:"sample.png",mime:"image/png",base64:png});
+assert(st.asset?.id);
+const asset=st.asset.id;
+const getRaster=async(user)=>raster.GET(new Request("https://loft.test/api/artifact?job="+sid+"&asset="+asset,{headers:{"oai-authenticated-user-id":user}}));
+assert.equal((await getRaster("other")).status,404);
+assert.equal((await getRaster("")).status,401);
+const realImage=await getRaster("owner");assert.equal(realImage.status,200);assert.equal(realImage.headers.get("Content-Type"),"image/png");assert.equal(Buffer.from(await realImage.arrayBuffer()).toString("base64"),png);
+const spec="```loft-design\n"+JSON.stringify(design.designExample)+"\n```";
+assert.equal(design.parseDesigns(spec).length,1);
+assert.equal(design.parseDesigns(spec.replace("#101D3D","javascript:alert(1)")).length,0);
+for(const [by,text] of [[2,"設計主視覺\n"+spec],[3,"成本分析"],[4,"可用宣傳文案"],[0,"完整整合與驗收"]]) st=await mcp("submit_loft_work",{id:sid,rev:st.rev,by,text});
+assert.equal(st.status,"review");
+const j=JSON.parse(db.prepare("select data from jobs where id=?").get(sid).data);
+assert.equal(files.projectDesigns(j).length,1);
+assert.equal(files.currentImages(j).length,1);
+const z=files.zipFiles([{name:"完整專案.md",data:new TextEncoder().encode("測試交件")},{name:"image.png",data:new Uint8Array(Buffer.from(png,"base64"))}]);
+writeFileSync("work/project-export-test.zip",z);
+const [_,revise]=await json({op:"revise",id:sid,rev:st.rev,text:"更換配色"});
+assert.equal(files.currentImages(revise.job).length,0);assert.equal(files.projectDesigns(revise.job).length,0);
+assert.equal((await json({op:"remove",id:sid,rev:revise.job.rev}))[0],200);assert.equal(assets.size,0);
+console.log("Passed: real image uploads, private raster delivery, structured graphics, required visual stage, revisions and project ZIP");
+
+const direct=await mcp("create_loft_project",{title:"直接建立",brief:"測試一鍵專案",visual:true});assert.equal(direct.project,true);assert.equal(direct.visual,true);assert.equal(direct.totalStages,6);assert.equal(direct.status,"waiting");assert.equal((await json({op:"remove",id:direct.id,rev:direct.rev}))[0],200);console.log("Passed: ChatGPT can create a full project directly");

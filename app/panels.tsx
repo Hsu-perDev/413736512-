@@ -1,4 +1,7 @@
 "use client";
+import { ProjectOutputs, ProjectThumb, Readable, ExhibitionExample, exhibitionBrief } from "./projectStudio";
+import { projectDesigns, currentImages } from "@/lib/projectAssets";
+import { stripDesigns } from "@/lib/design";
 import { providerNames, type Provider } from "@/lib/cloud";
 import React, { useState, useEffect, type ReactNode } from "react";
 import {
@@ -83,14 +86,15 @@ type Context = {
   progress: string;
   localIssue: string;
   providers: Provider[] | null;
+  sync: () => Promise<void>;
 };
 type Props = { ctx: Context };
 type Mode = Job["mode"];
 const mdesc = {
-  chat: "推薦使用。建立專案後開啟 ChatGPT 送出一次指令，AI 團隊會接力執行並同步成果。免 API 金鑰。",
+  chat: "推薦・使用已連接的 ChatGPT。送出一次專案指令，團隊會完整執行、交件與同步，不需 API 金鑰。",
   local:
     "正在使用裝置模型 Qwen3 與 Qwen2.5-Coder。首次需要下載模型，請保持此頁開啟。若裝置無法支援，會引導至 ChatGPT 接續。",
-  cloud: "自動選擇已連線的雲端模型，沒有金鑰時嘗試兩個免費裝置模型；不支援的裝置改由 ChatGPT 接續。",
+  cloud: "使用已連線的雲端模型自動執行。沒有可用金鑰時改走 ChatGPT，不以小型模型代替完整專案。",
   manual: "自行填寫工作進度與成果，適合匯入外部完成的內容。",
 };
 function Modes({
@@ -177,17 +181,19 @@ function NewJob({ ctx }: Props) {
     [brief, describe] = useState(seed),
     [team, select] = useState(from),
     [mode, setMode] = useState<Mode>("chat"),
-    [project,setProject]=useState(!seed && from.length===1 && from[0]===0);
+    [project,setProject]=useState(!seed && from.length===1 && from[0]===0),
+    [visual,setVisual]=useState(true);
   const limit = mode === "local" ? 1300 : 6000;
   function submit(e: React.FormEvent) {
     e.preventDefault();
     const text = brief.trim(),
       summary = title.trim() || short(text.split(/[\n。！？]/)[0] || text, 38);
     if ((!project&&!team.length) || !text || text.length > limit) return;
-    void act({ op: "new", brief: text, title: summary, mode, team: project ? [0,1,2,3,4] : team, project }, (r) => {
+    const actualMode=mode==="cloud"&&!ctx.providers?.length?"chat":mode;
+    void act({ op: "new", brief: text, title: summary, mode:actualMode, team: project ? [0,1,2,3,4] : team, project, visual:project&&visual }, (r) => {
       ring();
       visit(r.job!.id);
-      if ((mode === "local" || mode === "cloud") && !ctx.running) void run(r.job!);
+      if ((actualMode === "local" || actualMode === "cloud") && !ctx.running) void run(r.job!);
     });
   }
   return (
@@ -198,10 +204,10 @@ function NewJob({ ctx }: Props) {
           <button type="button" aria-pressed={project} onClick={()=>setProject(true)}><Sparkles size={18}/> AI 專案團隊</button>
           <button type="button" aria-pressed={!project} onClick={()=>setProject(false)}><UsersRound size={18}/> 自訂分工</button>
         </div>
-        {project ? <div className="projectPreview">
-          <div className="fieldhead"><b>自動分工流程</b><span>6 個階段</span></div>
-          {[0,1,2,3,4,0].map((i,n)=><div className="projectStep" key={n}><span className="stepNo">{n+1}</span><Face i={i} size={32}/><span><b>{p.people[i].name}</b><small>{n===0?"規劃與派工":n===5?"品質審核與整合":p.people[i].role}</small></span>{mode==="cloud"&&<em>{ctx.providers?.length ? "雲端模型" : i===1?"Qwen Coder":"Qwen3"}</em>}</div>)}
-        </div> : <div>
+        {project ? <><ExhibitionExample onSelect={()=>{name("教育科技學系畢業展覽");describe(exhibitionBrief);setVisual(true);}}/><div className="projectPreview compact-flow">
+          <div className="fieldhead"><b>專案團隊</b><span>規劃 → 專業交件 → 品質驗收</span></div>
+          <div className="flow-avatars">{[0,1,2,3,4,0].map((i,n)=><div key={n}><Face i={i} size={32}/><b>{n===0?"總監":n===5?"審核":p.people[i].name}</b><small>{n===0?"企劃":n===1?"技術":n===2?"視覺":n===3?"營運":n===4?"文案":"整合"}</small></div>)}</div>
+        </div></> : <div>
           <div className="fieldhead">
             <b>交給誰處理？</b>
             <button
@@ -266,7 +272,7 @@ function NewJob({ ctx }: Props) {
             <button
               type="button"
               className="textLink"
-              onClick={() => describe(roster[team[0] ?? 0].example)}
+              onClick={() => {if(project){name("教育科技學系畢業展覽");describe(exhibitionBrief);setVisual(true);}else describe(roster[team[0] ?? 0].example);}}
             >
               <Sparkles size={15} />
               帶入範例
@@ -278,22 +284,23 @@ function NewJob({ ctx }: Props) {
             maxLength={6000}
             onChange={(e) => describe(e.target.value)}
             required
-            placeholder={roster[team[0] ?? 0].example}
+            placeholder={project?"描述你的專案目標、限制與想要的最終成果…":roster[team[0] ?? 0].example}
             rows={4}
           />
           <div className={"chars " + (brief.length > limit ? "warn" : "")}>
             {brief.length.toLocaleString()} / {limit.toLocaleString()}
           </div>
         </div>
+        {project&&<label className="visual-option"><input type="checkbox" checked={visual} onChange={e=>setVisual(e.target.checked)}/><div><b>交付視覺成品</b><small>要求視覺設計師交付能在專案直接預覽、下載的圖案。</small></div></label>}
         <div>
           <div className="fieldhead">執行方式</div>
           <Modes value={mode} onChange={setMode} />
-          {mode==="cloud" && <div className="info"><Cloud size={18}/><div><b>{ctx.providers?.length ? "已設定雲端模型："+ctx.providers.map(q=>providerNames[q]).join("、") : "免金鑰執行"}</b><p>{ctx.providers?.length?"啟動後由系統自動安排模型。":"支援 WebGPU 的裝置會自動載入 Qwen3 和程式專用 Qwen Coder，首次下載可能較久；若不支援則保留專案並切換 ChatGPT。"}</p></div></div>}
+          {mode==="cloud" && <div className="info"><Cloud size={18}/><div><b>{ctx.providers?.length ? "已設定雲端模型："+ctx.providers.map(q=>providerNames[q]).join("、") : "尚無雲端模型金鑰"}</b><p>{ctx.providers?.length?"啟動後由系統自動安排模型。":"沒有可用的雲端金鑰，系統會保留專案並改以 ChatGPT 完成。"}</p></div></div>}
         </div>
       </div>
       <Footer
         ctx={ctx}
-        text={mode === "local" || mode==="cloud" ? "啟動 AI 團隊" : project ? "建立專案" : "確認指派"}
+        text={mode==="cloud"&&ctx.providers?.length ? "啟動 AI 團隊" : project ? "建立專案" : "確認指派"}
         disabled={
           (!project&&!team.length) ||
           !brief.trim() ||
@@ -620,7 +627,7 @@ function Detail({ ctx, t }: { ctx: Context; t: Job }) {
       .join("\n");
   return (
     <>
-      <Header ctx={ctx} title={t.meeting ? "會議詳情" : t.project ? "AI 專案詳情" : "任務詳情"} />
+      <Header ctx={ctx} title={t.meeting ? "會議詳情" : t.project ? "專案工作台" : "任務詳情"} />
       <div className="body formstack">
         <div className="detailInfo">
           <div className="flexLine">
@@ -647,6 +654,7 @@ function Detail({ ctx, t }: { ctx: Context; t: Job }) {
           <div className="projectTrack"><i style={{width:((pending?t.step:t.team.length)/t.team.length*100)+"%"}}/></div>
           {t.team.map((i,n)=><div key={n} className={"projectStep "+(pending&&n===t.step?"stepCurrent":"")}><span className="stepNo">{n<t.step||!pending?<Check size={14}/>:n+1}</span><Face i={i} size={30}/><span><b>{p.people[i].name}</b><small>{n===0?"規劃與派工":n===t.team.length-1?"品質審核與整合":p.people[i].role}</small></span><em>{n<t.step||!pending?"已交件":n===t.step?"目前階段":"等待交接"}</em></div>)}
         </div>}
+        {!pending&&(t.project||t.attachments?.length||projectDesigns(t).length) ? <ProjectOutputs job={t} prefs={p} onRefresh={ctx.sync} toast={toast}/> : null}
         {t.result && !pending && (
           <div>
             <div className="fieldhead">
@@ -662,7 +670,7 @@ function Detail({ ctx, t }: { ctx: Context; t: Job }) {
                 </button>
               </div>
             </div>
-            <article className="output">{t.result}</article>
+            <article className="output"><Readable text={t.result}/></article>
           </div>
         )}
         {pending && (
@@ -697,7 +705,7 @@ function Detail({ ctx, t }: { ctx: Context; t: Job }) {
             ) : t.mode === "chat" ? (
               <>
                 <p className="hint">
-                  開啟 ChatGPT 並送出一次任務指令，團隊將接力工作並同步成果 （不需 API 金鑰）。
+                  送出一次專案指令。ChatGPT 會完成團隊各階段的工作，將真正的交件、視覺與整合成果同步到這裡。
                 </p>
                 {localIssue.startsWith(t.id+"|")&&<p className="hint">{localIssue.slice(t.id.length+1)}</p>}
                 <div className="buttons duo">
@@ -710,7 +718,7 @@ function Detail({ ctx, t }: { ctx: Context; t: Job }) {
                     }
                   >
                     <MessageCircle size={18} />
-                    開始 ChatGPT 團隊
+                    啟動 ChatGPT 專案
                   </a>
                   <button className="secondary" onClick={() => copy(prompt)}>
                     <Copy size={16} />
@@ -800,6 +808,7 @@ function Detail({ ctx, t }: { ctx: Context; t: Job }) {
             )}
           </div>
         )}
+        {pending&&(t.project||t.attachments?.length||projectDesigns(t).length) ? <ProjectOutputs job={t} prefs={p} onRefresh={ctx.sync} toast={toast}/> : null}
         {copyText && (
           <label className="field">
             請選取以下文字複製
@@ -877,10 +886,10 @@ function Detail({ ctx, t }: { ctx: Context; t: Job }) {
                   {n.kind === "result" ? (
                     <details>
                       <summary>查看當時成果</summary>
-                      <p>{n.text}</p>
+                      <p>{stripDesigns(n.text)}</p>
                     </details>
                   ) : (
-                    <p>{n.text}</p>
+                    <p>{stripDesigns(n.text)}</p>
                   )}
                 </div>
               </div>
@@ -992,7 +1001,7 @@ export function WorkBoard({ ctx, archive }: Props & { archive: boolean }) {
     [index, select] = useState(-1);
   const list = data.jobs.filter(
     (j) =>
-      (archive ? j.status === "done" : true) &&
+      (archive ? j.status === "done" || j.status === "review" || !!currentImages(j).length || !!projectDesigns(j).length : true) &&
       (index === -1 || j.team.includes(index)) &&
       [j.title, j.brief, j.result].some((t) =>
         t.toLowerCase().includes(text.toLowerCase().trim()),
@@ -1006,12 +1015,12 @@ export function WorkBoard({ ctx, archive }: Props & { archive: boolean }) {
   const nothing = active
     ? "沒有符合的任務"
     : archive
-      ? "目前沒有歸檔的成果"
+      ? "目前還沒有交付成果"
       : "還沒有任務";
   return (
     <div className="workarea">
       <div className="boardTop">
-        <h1>{archive ? "成果庫" : "任務看板"}</h1>
+        <h1>{archive ? "成果庫" : "專案看板"}</h1>
         <div className="searchTools">
           <label className="search">
             <Search size={18} />
@@ -1050,7 +1059,7 @@ export function WorkBoard({ ctx, archive }: Props & { archive: boolean }) {
             {active
               ? "試著調整搜尋條件。"
               : archive
-                ? "核准後的成品會保存在這裡，隨時可以查看或下載。"
+                ? "已交付的圖片、設計及完整專案成果會顯示於此，等候核准或下載。"
                 : "選擇成員並交代需求，就能在這裡查看進度與交接紀錄。"}
           </p>
           {active ? (
@@ -1073,11 +1082,9 @@ export function WorkBoard({ ctx, archive }: Props & { archive: boolean }) {
           {list.map((t) => (
             <article className="panel archiveCard" key={t.id}>
               <button onClick={() => visit(t.id)}>
-                <span className="fileIcon">
-                  <FileText />
-                </span>
+                {currentImages(t).length||projectDesigns(t).length?<ProjectThumb job={t}/>:<span className="fileIcon"><FileText /></span>}
                 <h3>{t.title}</h3>
-                <p>{short(t.result, 115)}</p>
+                <p>{short(stripDesigns(t.result)||t.brief,115)}</p><Pill state={t.status}/>
               </button>
               <div className="credit">
                 <Faces t={t} p={p} />
@@ -1115,7 +1122,7 @@ export function WorkBoard({ ctx, archive }: Props & { archive: boolean }) {
                       {modes[j.mode]}
                     </small>
                     <h3>{j.title}</h3>
-                    {j.title !== j.brief && <p>{j.brief}</p>}
+                    {j.title !== j.brief && <p>{j.brief}</p>}{j.project&&<div className="ticket-progress"><i style={{width:((j.status==="review"||j.status==="done"?1:j.step/j.team.length)*100)+"%"}}/><span>{j.status==="review"||j.status==="done"?j.team.length:j.step}/{j.team.length}</span></div>}
                     <div className="credit">
                       <Faces t={j} p={p} />
                       <Stamp num={j.updated} />

@@ -1,3 +1,4 @@
+import { designInstruction } from "./design";
 export const roster = [
   {
     name: "Mia",
@@ -76,6 +77,9 @@ export type Job = {
   brief: string;
   meeting?: boolean;
   project?: boolean;
+  visual?: boolean;
+  round?: number;
+  attachments?: {id:string;name:string;mime:string;size:number;by:number;round:number;at:number}[];
   lease?: { id: string; until: number };
   team: number[];
   mode: "chat" | "local" | "manual" | "cloud";
@@ -102,9 +106,14 @@ export function assignPrompt(t: Job, p: Prefs) {
   const last = t.step >= t.team.length - 1,
     agent = nextRole(t, p);
   if (t.project) {
-    if (t.step === 0) return "你是專案經理 " + agent.name + "。閱讀專案目標，列出具體交付規格、四位專家的可執行任務與驗收條件。按照團隊職責分配，標示不適用的工作，不能虛構完成進度。用繁體中文交付分工計畫，讓每位專家清楚知道自己應做什麼。";
-    if (last) return "你是專案經理兼品質審核員 " + agent.name + "。將所有專家實際交件整合為一份可直接使用、完整且符合目標的成果，檢查矛盾、缺漏、可行性，補齊內容。以實際成品為主，結尾簡列驗收結果及尚未驗證的事項。若需要程式碼提供完整程式碼、若需文案提供成稿；不要只寫建議或聲稱已發布、寄送、實際測試。使用繁體中文。";
-    return "你是專案團隊的 " + agent.role + " " + agent.name + "。" + agent.skill + "。依第一位經理的分工與專案目標，直接完成屬於你的工作，交付可以讓下一位成員使用的實際內容。若該角色確實不適用，簡短說明原因並協助找出缺漏。不要假裝執行外部操作。以繁體中文完成。";
+    const base = "專案目標優先；以繁體中文交付可直接使用的成品。根據前序交付做具體決策，指出衝突或改善，不只提出建議。未提供的時間、預算、地點與資料請標為假設或待確認；不要宣稱已完成外部發送、發布、測試或真實調查。";
+    if (t.step === 0) return "你是專案總監 "+agent.name+"。先分析需求、預期受眾、主要問題，提出至少兩個方案比較、選擇理由、策展或產品主軸、具體交付清單與驗收規格，再安排每位專家的任務。若有主管修改意見，明確回應。結尾寫下可讓下一位直接接手的決策。"+base;
+    if (last) return "你是專案總監兼品質審核員 "+agent.name+"。閱讀全員實際交付，整合為完整可執行成品：主管摘要、主題定位、實際企劃、時程與分工、資源與風險、技術或執行規格、可直接使用的文案、視覺成果選擇及驗收清單。不要重複整段前文，保留必要成品；若內容有缺漏，當場補齊。實際的圖像或 loft-design 已保存在本專案，引用它們的名稱而非另編圖檔。"+base;
+    if (activePerson(t)===1) return "你是技術與展場製作負責人 "+agent.name+"。先回應總監的提案，提出實作規格、可行性、互動動線與所需素材；若需要網站，提供完整可運作的實際程式碼，不只線框描述。若是展覽則交付觀眾流程、場地配置規格、互動設備與測試清單。"+base;
+    if (activePerson(t)===2) return "你是視覺藝術總監 "+agent.name+"。審核企劃和技術交付，提出有理由的主視覺選擇、設計系統與跨媒體應用。"+(t.visual?designInstruction:"若對專案有幫助，"+designInstruction)+base;
+    if (activePerson(t)===3) return "你是研究及營運分析師 "+agent.name+"。檢查前序方案的受眾、可行性與成本，交付可直接執行的驗收指標、明確假設、風險、預算表與評估方案；沒有實際資料不要捏造。"+base;
+    if (activePerson(t)===4) return "你是內容與行銷總監 "+agent.name+"。依已決定的策展或產品主題及視覺，實際寫好標題、主副標、活動簡介、宣傳貼文、邀請文、導覽或使用者引導內容，避免空泛形容詞。"+base;
+    return "你是 "+agent.role+" "+agent.name+"。"+agent.skill+base;
   }
   if (t.meeting)
     return (
@@ -137,4 +146,4 @@ export const projectTeam = [0, 1, 2, 3, 4, 0];
 export const copyTaskPrompt = (t: Job) =>
   "請使用「Loft AI 辦公室」的 get_loft_task 工具開啟任務 " +
   t.id +
-  "，以 begin_loft_task 標記開始，按成員順序完成工作。每次用 submit_loft_work 交回當前成員的成果，再讀取下一位的指示，直到狀態為 review。不要在成員之間停下等待我確認；只有成功交件後才停止。若無法連接工具，請直接告訴我。";
+  "，以 begin_loft_task 標記開始，按回傳成員順序完成整個專案。每位都須閱讀前序真實交件、提出具體專業回應並交付可直接使用的實際成果。視覺階段必須回傳符合工具指示的 loft-design JSON 讓網站真正畫出 PNG；若你能產生實際圖像檔且 attach_loft_image 工具可用，先附加真正圖檔，再用更新後的 rev 交件；無法取得圖檔位元組時不要偽稱圖像已生成，使用 loft-design。每次用 submit_loft_work 交回當前成員的成果並用回傳 revision 繼續，直到狀態為 review。不要在成員之間停下等待我確認；只有成功交件才算完成。若工作中斷，從最新 rev 和 stage 接續，不重複提交。若工具無法連接，直接告訴我。";

@@ -5,6 +5,7 @@ import {
   lookup,
   Problem,
   update,
+  attachRaster,
 } from "@/lib/dbOffice";
 import { activePerson, assignPrompt, type Job, type Prefs } from "@/lib/team";
 export const dynamic = "force-dynamic";
@@ -26,6 +27,13 @@ const tools = [
     annotations: { readOnlyHint: true },
   },
   {
+    name:"create_loft_project",
+    title:"建立 Loft 完整 AI 專案",
+    description:"使用者明確要求在 Loft AI 辦公室啟動專案時，建立私人的全團隊專案。回傳第一位主管的分工與 rev；依序 begin、submit 完成所有階段，交給使用者審核。若前次建立是否成功不明，先 list_loft_tasks 確認，不要重複建立。",
+    inputSchema:schema({title:{type:"string",minLength:1,maxLength:90},brief:{type:"string",minLength:1,maxLength:6000},visual:{type:"boolean",description:"此專案是否需要主視覺或可看見的圖像成果"}}),
+    annotations:{destructiveHint:false},
+  },
+  {
     name: "get_loft_task",
     title: "讀取 Loft 工作內容",
     description:
@@ -39,6 +47,13 @@ const tools = [
     description: "使用者要求執行工作後，更新該任務為進行中。回傳新版本。",
     inputSchema: schema({ id, rev: { type: "integer" } }),
     annotations: { destructiveHint: false },
+  },
+  {
+    name:"attach_loft_image",
+    title:"上傳 AI 設計圖檔",
+    description:"將確實產生的圖片檔位元組附加到執行中的 ChatGPT 專案，回傳最新 rev。僅在已取得真實 PNG、JPEG、WebP 檔案的 Base64 資料時使用，不可捏造、提供 URL 或手寫 Base64。建議先轉為 JPEG/WebP，以小於 2.25 MB 的檔案。完成附加後仍需提交當前階段。",
+    inputSchema:schema({id,rev:{type:"integer"},name:{type:"string",maxLength:100},mime:{type:"string",enum:["image/png","image/jpeg","image/webp"]},base64:{type:"string",minLength:24,maxLength:3000000,description:"真實檔案的 Base64；不含 data URI 前綴"}}),
+    annotations:{destructiveHint:false},
   },
   {
     name: "submit_loft_work",
@@ -74,6 +89,8 @@ function brief(j: Job, p: Prefs) {
     stage: j.step+1,
     totalStages: j.team.length,
     project: !!j.project,
+    visual: !!j.visual,
+    attachments: (j.attachments||[]).map(({name,mime,by,round})=>({name,mime,by,round})),
     team: j.team.map((i) => p.people[i]),
     status: j.status,
     ...(ready
@@ -136,12 +153,22 @@ export async function POST(req: Request) {
           .map(({ id, title, status, rev }) => ({ id, title, status, rev })),
       });
     }
+    if(name==="create_loft_project"){
+      const r=await update(user,{op:"new",title:a.title,brief:a.brief,visual:a.visual,project:true,team:[0,1,2,3,4],mode:"chat"});
+      return answer(brief(r.job!,await readPrefs(user)));
+    }
     const [prefs, j] = await Promise.all([
       readPrefs(user),
       lookup(user, String(a.id)),
     ]);
     if (j.mode !== "chat") return answer("此任務目前未指定給 ChatGPT。", true);
     if (name === "get_loft_task") return answer(brief(j, prefs));
+    if (name === "attach_loft_image") {
+      if(typeof a.base64!=="string" || a.base64.length>3000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(a.base64))return answer("請附上有效且不超過尺寸限制的檔案 Base64。",true);
+      const bytes=Uint8Array.from(atob(a.base64),x=>x.charCodeAt(0));
+      const r=await attachRaster(user,j.id,Number(a.rev),String(a.name),String(a.mime),bytes,true);
+      return answer({...brief(r.job,prefs),asset:{id:r.asset.id,name:r.asset.name}});
+    }
     if (name !== "submit_loft_work" && name !== "begin_loft_task")
       return answer("找不到這個動作。", true);
     const { job } = await update(user, {

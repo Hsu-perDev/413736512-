@@ -21,13 +21,13 @@ import {
   activePerson,
 } from "@/lib/team";
 import { initialCloud, type Provider, providerNames } from "@/lib/cloud";
-import { writeLocal, stopLocal, localAvailable, localModelName } from "@/lib/local";
+import { writeLocal, stopLocal, localModelName } from "@/lib/local";
 import { WorkBoard, Panels, Meeting } from "./panels";
 
 const initial: Data = { prefs: defaultPrefs, jobs: [] };
 const nav = [
   { title: "辦公室", Icon: Armchair },
-  { title: "任務看板", Icon: Columns3 },
+  { title: "專案看板", Icon: Columns3 },
   { title: "成果庫", Icon: FolderClosed },
   { title: "會議室", Icon: Speech },
 ];
@@ -122,7 +122,7 @@ export default function Page() {
     const ping = () => {
       if (document.visibilityState === "visible") void sync();
     };
-    const h = setInterval(ping, 18000);
+    const h = setInterval(ping, 6000);
     document.addEventListener("visibilitychange", ping);
     return () => {
       clearInterval(h);
@@ -240,16 +240,14 @@ export default function Page() {
           if(task.status==="review"){toast("專案完整成果已交付，請審核");ring();}
           return;
         }
-        // No paid credentials are installed. Automatically use two supported device models
-        // or route to ChatGPT while preserving the project and its completed phases.
-        if(j.brief.length>1300 || !(await localAvailable())){
-          if(controller.signal.aborted)return;
-          await commit({op:"mode",id:j.id,rev:j.rev,mode:"chat"});
-          const msg="這台裝置不適合執行本機模型，已保留專案並切換至 ChatGPT。按下方「開始 ChatGPT 團隊」即可接續。";
-          issue(j.id+"|"+msg);toast("已切換至 ChatGPT 協作");return;
-        }
+        // Do not substitute a tiny local model for complex project work.
         if(controller.signal.aborted)return;
-        j=(await commit({op:"mode",id:j.id,rev:j.rev,mode:"local"})).job!;
+        await commit({op:"mode",id:j.id,rev:j.rev,mode:"chat"});
+        issue(j.id+"|目前沒有已連線的雲端模型，已切換至 ChatGPT 高品質協作，請按啟動 ChatGPT 專案接續。");toast("已切換至 ChatGPT 協作");return;
+      }
+      if(j.mode==="local"&&j.project){
+        await commit({op:"mode",id:j.id,rev:j.rev,mode:"chat"});
+        issue(j.id+"|大型專案改用 ChatGPT 高品質協作，避免小模型誤判。");toast("已切換至 ChatGPT 協作");return;
       }
       if (j.brief.length > 1300)
         throw Error("本機模型一次最多處理 1,300 字，請改用 ChatGPT 協作。");
@@ -327,6 +325,7 @@ export default function Page() {
     progress,
     localIssue,
     providers,
+    sync,
   };
   return (
     <main>
@@ -360,7 +359,7 @@ export default function Page() {
         <div className="actions">
           <button className="primary add" onClick={() => create()}>
             <Plus size={20} />
-            指派任務
+            啟動專案
           </button>
           <span className="vbar" />
           <button

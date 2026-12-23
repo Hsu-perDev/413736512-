@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { z } from "zod";
+import { parseDesigns } from "./design";
 import {
   defaultPrefs,
   type Job,
@@ -43,6 +44,7 @@ const actions = z.discriminatedUnion("op", [
     brief: str(6000),
     meeting: z.boolean().optional(),
     project: z.boolean().optional(),
+    visual: z.boolean().optional(),
     team: z
       .array(member)
       .min(1)
@@ -126,6 +128,9 @@ export async function update(
       brief: a.brief,
       meeting: !!a.meeting,
       project: !!a.project,
+      visual: !!a.project && !!a.visual,
+      round: 0,
+      attachments: [],
       team: a.project ? [...projectTeam] : a.team,
       status: "waiting",
       notes: [],
@@ -152,6 +157,7 @@ export async function update(
       .bind(user, j.id, j.rev)
       .run();
     check(r.meta.changes === 1, conflict, 409);
+    if (env.BUCKET && j.attachments?.length) try { await env.BUCKET.delete(j.attachments.map(x => "jobs/"+j.id+"/"+x.id)); } catch {}
     return { removed: j.id };
   }
   const note = (kind: Note["kind"], text: string, by = -1) =>
@@ -168,6 +174,7 @@ export async function update(
     note("revision", a.text);
     j.status = "waiting";
     j.step = 0;
+    j.round = (j.round || 0) + 1;
   } else if (a.op === "note") {
     check(j.status !== "done", "請先將成果退回修改。");
     note("comment", a.text);
@@ -183,6 +190,7 @@ export async function update(
       note("event", "已更新執行方式");
     } else if (a.op === "submit") {
       check(a.by === activePerson(j), "請依照分工順序交接。", 409);
+      validateDesign(j,a.text,a.by);
       if(j.mode==="local"&&a.source)note("event","模型交付 · "+a.source,a.by);
       if (j.step === j.team.length - 1) {
         note("result", a.text, a.by);
@@ -235,6 +243,7 @@ export async function finishCloud(user:string,id:string,token:string,text:string
   const j=await lookup(user,id);
   check(j.lease?.id===token&&j.lease.until>=Date.now(),"執行階段已更新。",409);
   const by=activePerson(j), last=j.step===j.team.length-1;
+  validateDesign(j,text,by);
   j.notes.push({at:Date.now(),by,kind:"event",text:"模型交付 · "+model});
   j.notes.push({at:Date.now(),by,kind:last?"result":"step",text});
   if(last){j.result=text;j.status="review";}else{j.step++;j.status="active";}
@@ -247,4 +256,39 @@ export async function releaseCloud(user:string,id:string,token:string) {
   delete j.lease;
   j.status="waiting";
   return saveCloud(user,j,j.rev);
+}
+
+
+// Only explicitly visual projects require a real, renderable design.
+// Reject an empty visual handoff rather than awarding fictional completion.
+function validateDesign(j:Job,text:string,by:number) {
+  if(j.project && j.visual && by===2) check(parseDesigns(text).length>0 || j.attachments?.some(a=>a.by===2&&a.round===(j.round||0)), "視覺階段需要有效的 loft-design 設計或實際圖片檔。請重新交付。",422);
+}
+export async function attachRaster(user:string,id:string,rev:number,name:string,mime:string,bytes:Uint8Array,fromAI=false) {
+  const j=await lookup(user,id);
+  check(j.rev===rev,conflict,409);
+  check(!j.lease || j.lease.until<Date.now(),"此階段正在執行，請稍後再試。",409);
+  check(j.status!=="done" && (!fromAI || (j.mode==="chat"&&["active","waiting"].includes(j.status))),"目前無法加入圖檔。",409);
+  check(env.BUCKET,"暫時無法使用圖片儲存空間。",503);
+  check(bytes.length>12&&bytes.length<=2250000,"圖片需小於 2.25 MB。",413);
+  const png=bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71&&bytes[4]===13&&bytes[5]===10&&bytes[6]===26&&bytes[7]===10;
+  const jpg=bytes[0]===255&&bytes[1]===216&&bytes[2]===255&&bytes.at(-2)===255&&bytes.at(-1)===217;
+  const webp=String.fromCharCode(...bytes.slice(0,4))==="RIFF"&&String.fromCharCode(...bytes.slice(8,12))==="WEBP";
+  check((mime==="image/png"&&png)||(mime==="image/jpeg"&&jpg)||(mime==="image/webp"&&webp),"僅接受真正的 PNG、JPEG 或 WebP 圖檔。",415);
+  check(typeof name==="string"&&name.trim().length>0&&name.length<=100,"請填寫圖檔名稱。");
+  check((j.attachments?.length||0)<15,"此專案已達圖片儲存上限（15 張）。",413);
+  const asset={id:crypto.randomUUID(),name:name.trim().replace(/[^\p{L}\p{N} ._-]/gu,"_"),mime,size:bytes.length,by:fromAI?activePerson(j):-1,round:j.round||0,at:Date.now()};
+  const path="jobs/"+j.id+"/"+asset.id;
+  await env.BUCKET.put(path,bytes,{httpMetadata:{contentType:mime}});
+  j.attachments=[...(j.attachments||[]),asset];
+  try {return {job:await saveCloud(user,j,rev),asset};}
+  catch(e){try{await env.BUCKET.delete(path);}catch{}throw e;}
+}
+export async function loadRaster(user:string,id:string,assetId:string) {
+  const j=await lookup(user,id);
+  const asset=j.attachments?.find(x=>x.id===assetId);
+  check(asset,"找不到圖檔。",404);check(env.BUCKET,"暫時無法使用圖片儲存空間。",503);
+  const object=await env.BUCKET.get("jobs/"+j.id+"/"+asset.id);
+  check(object,"找不到圖檔。",404);
+  return {asset,object};
 }

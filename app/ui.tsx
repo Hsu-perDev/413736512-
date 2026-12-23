@@ -740,6 +740,7 @@ export function OfficeView({
             <button className="supervisor-next" onClick={nextStop}>巡視下一位 <ChevronRight size={15} /></button>
           </div>
         </section>
+        {d.jobs.filter(j=>j.project&&j.status!=="done").slice(0,1).map(j=><button className="panel office-project" key={j.id} onClick={()=>visit(j.id)}><div className="office-project-head"><ClipboardList size={18}/><b>進行中的專案</b><Pill state={j.status}/></div><strong>{short(j.title,28)}</strong><div className="projectTrack"><i style={{width:((j.status==="review"?1:j.step/j.team.length)*100)+"%"}}/></div><small>{j.status==="review"?"完整成果已交付，等候審核":d.prefs.people[j.team[Math.min(j.step,j.team.length-1)]].name+"・當前階段"}<span>{j.status==="review"?j.team.length:j.step}/{j.team.length}</span></small></button>)}
         <Team
           data={d}
           open={spotlight}
