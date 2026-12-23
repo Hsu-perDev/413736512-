@@ -1,0 +1,198 @@
+import { mkdirSync } from "node:fs";
+mkdirSync("work", { recursive: true });
+import esbuild from "esbuild";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+const db = new DatabaseSync(":memory:");
+db.exec(readFileSync("drizzle/0000_lyrical_scrambler.sql", "utf8"));
+globalThis.fixture = {
+  DB: {
+    prepare(q) {
+      const s = db.prepare(q);
+      return {
+        bind(...vals) {
+          return {
+            first: () => s.get(...vals),
+            all: () => ({ results: s.all(...vals) }),
+            run: () => ({ meta: s.run(...vals) }),
+          };
+        },
+      };
+    },
+  },
+};
+await esbuild.build({
+  stdin: {
+    contents:
+      'export * as rpc from "./app/mcp/route";export * as ui from "./app/api/desk/route";export * as cloud from "./app/api/cloud/route"',
+    resolveDir: process.cwd(),
+  },
+  plugins: [
+    {
+      name: "fixture",
+      setup(x) {
+        x.onResolve({ filter: /^cloudflare:workers$/ }, () => ({
+          path: "mock",
+          namespace: "local",
+        }));
+        x.onLoad({ filter: /.*/, namespace: "local" }, () => ({
+          contents: "export const env=globalThis.fixture",
+        }));
+      },
+    },
+  ],
+  define: { "import.meta.env.DEV": "false" },
+  format: "esm",
+  bundle: true,
+  platform: "node",
+  outfile: "work/bundle.mjs",
+});
+const { rpc, ui, cloud } = await import("../work/bundle.mjs");
+async function json(data, user = "owner") {
+  const r = await ui.POST(
+    new Request("https://loft.test/api/desk", {
+      method: "POST",
+      headers: { "x-loft-action": "1", "oai-authenticated-user-id": user },
+      body: JSON.stringify(data),
+    }),
+  );
+  return [r.status, await r.json()];
+}
+async function mcp(name, args = {}, user = "owner", method = "tools/call") {
+  const r = await rpc.POST(
+    new Request("https://loft.test/mcp", {
+      method: "POST",
+      headers: { "oai-authenticated-user-id": user },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 8,
+        method,
+        params: { name, arguments: args },
+      }),
+    }),
+  );
+  const o = (await r.json()).result;
+  return o.content && !o.isError ? JSON.parse(o.content[0].text) : o;
+}
+assert.equal((await json({}, ""))[0], 401);
+assert.equal((await mcp("", {}, "", "tools/list")).tools.length, 4);
+assert.equal(
+  (await mcp("", {}, "", "server/discover")).supportedVersions[0],
+  "2026-07-28",
+);
+const [, init] = await json({
+  op: "new",
+  mode: "chat",
+  title: "課程企劃",
+  brief: "請整理招生策略",
+  team: [3, 0],
+  meeting: true,
+});
+const id = init.job.id;
+assert.equal((await mcp("get_loft_task", { id }, "stranger")).isError, true);
+assert.equal((await mcp("list_loft_tasks", {}, "other")).jobs.length, 0);
+assert.equal((await mcp("list_loft_tasks")).jobs.length, 1);
+let task = await mcp("get_loft_task", { id });
+assert.equal(task.by, 3);
+task = await mcp("begin_loft_task", { id, rev: task.rev });
+assert.equal(task.status, "active");
+assert.equal(
+  (
+    await mcp("submit_loft_work", {
+      id,
+      by: 0,
+      text: "wrong order",
+      rev: task.rev,
+    })
+  ).isError,
+  true,
+);
+task = await mcp("submit_loft_work", {
+  id,
+  by: 3,
+  text: "先整理目標族群",
+  rev: task.rev,
+});
+assert.equal(task.by, 0);
+assert.equal(task.notes.at(-1).text, "先整理目標族群");
+assert(task.assignment.includes("會議紀錄"));
+task = await mcp("submit_loft_work", {
+  id,
+  by: 0,
+  text: "測試會議紀錄",
+  rev: task.rev,
+});
+assert.equal(task.status, "review");
+assert.equal((await json({ op: "approve", id, rev: 1 }))[0], 409);
+const [, done] = await json({ op: "approve", id, rev: task.rev });
+assert.equal(done.job.status, "done");
+assert.equal(done.job.result, "測試會議紀錄");
+const [, redo] = await json({
+  op: "revise",
+  id,
+  rev: done.job.rev,
+  text: "重新討論",
+});
+assert.equal(redo.job.step, 0);
+assert.equal(redo.job.status, "waiting");
+assert.equal(redo.job.notes.at(-1).kind, "revision");
+assert.equal(
+  (await json({ op: "remove", id, rev: redo.job.rev }, "other"))[0],
+  404,
+);
+assert.equal((await json({ op: "remove", id, rev: redo.job.rev }))[0], 200);
+assert.equal((await mcp("list_loft_tasks")).jobs.length, 0);
+console.log(
+  "Passed: discovery, authenticated routes, private scopes, handoffs, ordering, approval, conflict handling, revision history, deletion",
+);
+
+// Execute all six project stages against mocked provider HTTP responses.
+// Confirm that the stage, identity, key, and provider format are enforced.
+const stages=[];
+let simulateError=false;
+globalThis.fetch=async (url, options)=>{
+  const body=JSON.parse(options.body);
+  if(simulateError){simulateError=false;return new Response(null,{status:429});}
+  stages.push({url,body});
+  const text="測試交付 "+stages.length;
+  if(url.includes("openai.com")){
+    assert.equal(options.headers.Authorization,"Bearer test-openai");
+    return Response.json({choices:[{message:{content:text},finish_reason:"stop"}]});
+  }
+  if(url.includes("anthropic.com")){
+    assert.equal(options.headers["x-api-key"],"test-anthropic");
+    return Response.json({content:[{type:"text",text}],stop_reason:"end_turn"});
+  }
+  assert(url.includes("generativelanguage.googleapis.com"));
+  assert.equal(options.headers["x-goog-api-key"],"test-gemini");
+  return Response.json({candidates:[{content:{parts:[{text}]},finishReason:"STOP"}]});
+};
+let [status,created]=await json({op:"new",mode:"cloud",project:true,title:"測試專案",brief:"製作完整教材",team:[0,1,2,3,4]});
+assert.equal(status,200);
+let project=created.job;
+assert.deepEqual(project.team,[0,1,2,3,4,0]);
+async function step(j,user="owner"){
+ const r=await cloud.POST(new Request("https://loft.test/api/cloud",{method:"POST",headers:{"x-loft-action":"1","oai-authenticated-user-id":user},body:JSON.stringify({id:j.id,rev:j.rev,roles:["openai","anthropic","gemini","gemini","openai"],models:{openai:"test-gpt",anthropic:"test-claude",gemini:"test-gemini"},keys:{openai:"test-openai",anthropic:"test-anthropic",gemini:"test-gemini"}})}));
+ return [r.status,await r.json()];
+}
+assert.equal((await step(project,"stranger"))[0],404);
+simulateError=true;
+assert.equal((await step(project))[0],502);
+project=JSON.parse(db.prepare("select data from jobs where id=?").get(project.id).data);
+assert.equal(project.step,0);assert.equal(project.status,"waiting");assert.equal(project.lease,undefined);
+for(let i=0;i<6;i++){
+ const [code,reply]=await step(project);
+ assert.equal(code,200,JSON.stringify(reply));
+ project=reply.job;
+ assert.equal(project.lease,undefined);
+ assert.equal(project.notes.filter(n=>n.kind==="step"||n.kind==="result").length,i+1);
+ assert(!JSON.stringify(project).includes("test-openai"));
+}
+assert.equal(project.result,"測試交付 6");
+assert.equal(project.status,"review");
+assert.equal(stages.length,6);
+assert(stages[1].body.messages[0].content.includes("測試交付 1"));
+assert(stages[5].body.messages[1].content.includes("測試交付 5"));
+assert.equal((await step(project))[0],409);
+console.log("Passed: six real route stages with mocked provider responses, cross-account isolation, rate-limit recovery, handoff context, credential non-persistence, final delivery");
