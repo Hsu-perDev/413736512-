@@ -401,8 +401,8 @@ export function OfficeView({
     return () => window.clearInterval(timer);
   }, [patrol]);
   useEffect(() => {
-    if (previousStop.current === stop) return;
-    setDirection(patrolStops[stop].x >= patrolStops[previousStop.current].x ? 1 : -1);
+    if (previousStop.current === stop) { if (!motion) setWalking(false); return; }
+    setDirection(patrolStops[stop].x >= patrolStops[previousStop.current].x ? -1 : 1);
     previousStop.current = stop;
     if (!motion) { setWalking(false); return; }
     setWalking(true);
@@ -536,6 +536,7 @@ export function OfficeView({
                     {
                       left: x + "%",
                       top: y + "%",
+                      zIndex: Math.round(y + 12),
                       "--delay": -1.61 * i + "s",
                     } as CSSProperties
                   }
@@ -589,7 +590,7 @@ export function OfficeView({
           })}
           <button
             className={"owner-actor " + (walking && motion ? "walking" : "")}
-            style={{ left: checkpoint.x + "%", top: checkpoint.y + "%", "--facing": direction } as CSSProperties}
+            style={{ left: checkpoint.x + "%", top: checkpoint.y + "%", zIndex: Math.round(checkpoint.y), "--facing": direction } as CSSProperties}
             title={patrol ? "停止主管巡視" : "開始主管巡視"}
             aria-label={d.prefs.me + "，辦公室主管，" + (patrol ? "停止巡視" : "開始巡視")}
             aria-pressed={patrol}

@@ -2746,14 +2746,14 @@ details .textLink {
 /* The owner is a separate, independently clickable actor in the aisle. */
 .owner-actor {
   position: absolute; width: 15.95166%; aspect-ratio: 1;
-  transform: translate(-50%, -89.8%); z-index: 3;
+  transform: translate(-50%, -93.6%); z-index: 3;
   pointer-events: none; overflow: visible; border-radius: 40%;
   transition: left 1.28s linear, top 1.28s linear;
   outline-offset: 3px;
 }
-.owner-actor:active:not(:disabled) { transform: translate(-50%,-89.8%); }
+.owner-actor:active:not(:disabled) { transform: translate(-50%,-93.6%); }
 .owner-actor img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform: scaleX(var(--facing,1)); pointer-events:none; }
-.owner-shadow { position: absolute; left: 35%; top: 85%; width: 30%; height: 9%; background: #55492c45; filter: blur(3px); border-radius: 50%; }
+.owner-shadow { position: absolute; left: 35%; top: 89%; width: 30%; height: 9%; background: #55492c45; filter: blur(3px); border-radius: 50%; }
 .owner-actor .owner-stride, .owner-actor .owner-step { opacity: 0; }
 .owner-actor.walking .owner-idle { opacity: 0; }
 .owner-actor.walking .owner-stride { animation: owner-stride .44s steps(1,end) infinite; }
@@ -2808,3 +2808,6 @@ details .textLink {
 
 .owner-hit {position:absolute;left:25%;top:5%;width:50%;height:85%;pointer-events:auto;z-index:1;}
 .owner-tag {pointer-events:auto;z-index:2;}
+
+/* Keep seated actors and the standing supervisor depth-sorted by their floor anchors. */
+.world .hit {z-index:110;}

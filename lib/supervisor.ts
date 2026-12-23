@@ -29,11 +29,11 @@ export function supervision(d: Data) {
 // than taking a shortcut across the desks.
 export const patrolStops = [
   { member: 1, x: 30.6, y: 63.4 },
-  { member: 2, x: 38.2, y: 59.9 },
+  { member: 2, x: 40.7, y: 57.5 },
   { member: 0, x: 44.1, y: 56.2 },
   { member: 4, x: 50.2, y: 65.9 },
   { member: 3, x: 60.5, y: 60.6 },
   { member: 4, x: 50.2, y: 65.9 },
   { member: 0, x: 44.1, y: 56.2 },
-  { member: 2, x: 38.2, y: 59.9 },
+  { member: 2, x: 40.7, y: 57.5 },
 ] as const;
