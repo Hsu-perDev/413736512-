@@ -1,9 +1,13 @@
 import { owner, lookup, readPrefs, Problem, claimCloud, finishCloud, releaseCloud } from "@/lib/dbOffice";
 import { activePerson, assignPrompt } from "@/lib/team";
-import { stepRequest, keyFor, generate } from "@/lib/providers";
-import { providerNames } from "@/lib/cloud";
+import { stepRequest, keyFor, generate, availableProviders } from "@/lib/providers";
+import { initialCloud, providerNames } from "@/lib/cloud";
 export const dynamic="force-dynamic";
 const send=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
+export async function GET(req:Request){
+  try {owner(req);return send({providers:availableProviders()});}
+  catch(e){return e instanceof Problem?send({error:e.message},e.http):send({error:"暫時無法確認模型連線"},500);}
+}
 export async function POST(req:Request){
   let claim:{user:string; id:string; token:string}|undefined;
   try{
@@ -11,7 +15,7 @@ export async function POST(req:Request){
     const user=owner(req);
     const body=await req.text();
     if(body.length>12000) throw new Problem("內容過長。",413);
-    const v=stepRequest.safeParse(JSON.parse(body));
+    const v=stepRequest.safeParse({...JSON.parse(body),...initialCloud});
     if(!v.success) throw new Problem("請檢查模型設定及金鑰格式。",400);
     const cfg=v.data;
     const j=await lookup(user,cfg.id);
@@ -19,8 +23,10 @@ export async function POST(req:Request){
     const p=await readPrefs(user);
     const by=activePerson(j);
     // Validate every provider still needed before the first chargeable call.
-    for(const index of new Set(j.team.slice(j.step))) keyFor(cfg.roles[index],cfg);
-    const provider=cfg.roles[by], model=cfg.models[provider], key=keyFor(provider,cfg);
+    const available=availableProviders();
+    if(!available.length) throw new Problem("尚無雲端模型連線，請使用免金鑰模式。",400);
+    const preferred=cfg.roles[by];
+    const provider=available.includes(preferred)?preferred:available[by % available.length], model=cfg.models[provider], key=keyFor(provider);
     const lease=await claimCloud(user,j);
     claim={user,id:j.id,token:lease.lease!.id};
     const history=j.notes.filter(n=>n.kind!=="event").slice(-25).map(n=>({by:p.people[n.by]?.name||p.me,kind:n.kind,text:n.text}));

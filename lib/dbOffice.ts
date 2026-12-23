@@ -59,6 +59,7 @@ const actions = z.discriminatedUnion("op", [
     rev: version,
     text: str(20000),
     by: member,
+    source: z.enum(["Qwen2.5-Coder 0.5B","Qwen3 0.6B"]).optional(),
   }),
   z.object({ op: z.literal("mode"), id: key, rev: version, mode }),
   z.object({ op: z.literal("approve"), id: key, rev: version }),
@@ -182,6 +183,7 @@ export async function update(
       note("event", "已更新執行方式");
     } else if (a.op === "submit") {
       check(a.by === activePerson(j), "請依照分工順序交接。", 409);
+      if(j.mode==="local"&&a.source)note("event","模型交付 · "+a.source,a.by);
       if (j.step === j.team.length - 1) {
         note("result", a.text, a.by);
         j.status = "review";

@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { z } from "zod";
-import { providerNames, type Provider } from "./cloud";
+import { initialCloud, providerNames, type Provider } from "./cloud";
 import { Problem } from "./dbOffice";
 const provider = z.enum(["openai","anthropic","gemini"]);
 const model = z.string().trim().min(1).max(140).regex(/^[a-zA-Z0-9_.:-]+$/);
@@ -12,8 +12,14 @@ export const stepRequest = z.object({id:z.string().uuid(), rev:z.number().int().
 });
 export type StepRequest = z.infer<typeof stepRequest>;
 const envNames: Record<Provider,string> = {openai:"LOFT_OPENAI_KEY",anthropic:"LOFT_ANTHROPIC_KEY",gemini:"LOFT_GEMINI_KEY"};
-export function keyFor(p:Provider, config:StepRequest) {
-  const key = config.keys[p] || (env as unknown as Record<string,string>)[envNames[p]];
+export function availableProviders():Provider[] {
+  return (Object.keys(envNames) as Provider[]).filter(p=>{
+    const value=(env as unknown as Record<string,string>)[envNames[p]];
+    return !!value && /^[\x21-\x7e]+$/.test(value);
+  });
+}
+export function keyFor(p:Provider) {
+  const key = (env as unknown as Record<string,string>)[envNames[p]];
   if (!key || !/^[\x21-\x7e]+$/.test(key)) throw new Problem(providerNames[p] + " 尚未設定有效 API 金鑰。",400);
   return key;
 }

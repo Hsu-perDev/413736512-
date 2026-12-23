@@ -1,6 +1,5 @@
 "use client";
-import { ModelSettings } from "./cloudConfig";
-import { providerNames, type CloudConfig } from "@/lib/cloud";
+import { providerNames, type Provider } from "@/lib/cloud";
 import React, { useState, useEffect, type ReactNode } from "react";
 import {
   X,
@@ -83,16 +82,15 @@ type Context = {
   stop: () => void;
   progress: string;
   localIssue: string;
-  cloud: CloudConfig;
-  setCloud: (v:CloudConfig)=>void;
+  providers: Provider[] | null;
 };
 type Props = { ctx: Context };
 type Mode = Job["mode"];
 const mdesc = {
-  chat: "指派後，在 ChatGPT 送出任務指令。連接 Loft AI 辦公室後，成果會回到這裡。",
+  chat: "推薦使用。建立專案後開啟 ChatGPT 送出一次指令，AI 團隊會接力執行並同步成果。免 API 金鑰。",
   local:
-    "使用裝置上的 Qwen3 0.6B。需支援 WebGPU，首次下載約 500 MB。請保持此頁開啟，完成後會將成果存入雲端。",
-  cloud: "每位成員可使用不同雲端 AI。確認金鑰後，從規劃到整合自動執行，請保持此頁開啟。",
+    "正在使用裝置模型 Qwen3 與 Qwen2.5-Coder。首次需要下載模型，請保持此頁開啟。若裝置無法支援，會引導至 ChatGPT 接續。",
+  cloud: "自動選擇已連線的雲端模型，沒有金鑰時嘗試兩個免費裝置模型；不支援的裝置改由 ChatGPT 接續。",
   manual: "自行填寫工作進度與成果，適合匯入外部完成的內容。",
 };
 function Modes({
@@ -107,14 +105,14 @@ function Modes({
   return (
     <div className="modeBlock">
       <div className="picker" aria-label="執行方式">
-        {(Object.keys(modes) as Mode[]).map((m) => {
+        {(["chat","cloud"] as Mode[]).map((m) => {
           const Icon = {chat: MessageCircle, cloud: Cloud, local: Monitor, manual: NotebookPen}[m];
           return (
             <button
               type="button"
               key={m}
               disabled={disabled}
-              aria-pressed={m === value}
+              aria-pressed={m === value || (m==="cloud"&&value==="local")}
               onClick={() => onChange(m)}
             >
               <Icon size={16} />
@@ -202,7 +200,7 @@ function NewJob({ ctx }: Props) {
         </div>
         {project ? <div className="projectPreview">
           <div className="fieldhead"><b>自動分工流程</b><span>6 個階段</span></div>
-          {[0,1,2,3,4,0].map((i,n)=><div className="projectStep" key={n}><span className="stepNo">{n+1}</span><Face i={i} size={32}/><span><b>{p.people[i].name}</b><small>{n===0?"規劃與派工":n===5?"品質審核與整合":p.people[i].role}</small></span>{mode==="cloud"&&<em>{providerNames[ctx.cloud.roles[i]]}</em>}</div>)}
+          {[0,1,2,3,4,0].map((i,n)=><div className="projectStep" key={n}><span className="stepNo">{n+1}</span><Face i={i} size={32}/><span><b>{p.people[i].name}</b><small>{n===0?"規劃與派工":n===5?"品質審核與整合":p.people[i].role}</small></span>{mode==="cloud"&&<em>{ctx.providers?.length ? "雲端模型" : i===1?"Qwen Coder":"Qwen3"}</em>}</div>)}
         </div> : <div>
           <div className="fieldhead">
             <b>交給誰處理？</b>
@@ -290,7 +288,7 @@ function NewJob({ ctx }: Props) {
         <div>
           <div className="fieldhead">執行方式</div>
           <Modes value={mode} onChange={setMode} />
-          {mode==="cloud" && <ModelSettings p={p} config={ctx.cloud} set={ctx.setCloud}/>}
+          {mode==="cloud" && <div className="info"><Cloud size={18}/><div><b>{ctx.providers?.length ? "已設定雲端模型："+ctx.providers.map(q=>providerNames[q]).join("、") : "免金鑰執行"}</b><p>{ctx.providers?.length?"啟動後由系統自動安排模型。":"支援 WebGPU 的裝置會自動載入 Qwen3 和程式專用 Qwen Coder，首次下載可能較久；若不支援則保留專案並切換 ChatGPT。"}</p></div></div>}
         </div>
       </div>
       <Footer
@@ -506,7 +504,7 @@ function Settings({ ctx }: Props) {
             ))}
           </div>
         </div>
-        <details className="cloudDetails"><summary>多模型 AI 串接設定</summary><ModelSettings p={p} config={ctx.cloud} set={ctx.setCloud} disabled={!!ctx.running}/></details>
+        <div className="info"><Cloud size={18}/><div><b>AI 連線狀態</b><p>ChatGPT 協作已提供。{ctx.providers?.length?"已設定雲端模型："+ctx.providers.map(q=>providerNames[q]).join("、"):"尚未開通外部雲端 API，系統會使用免費裝置模型或 ChatGPT 協作。"}</p></div></div>
         <a className="textLink" href="https://github.com/Hsu-perDev/413736512-" target="_blank" rel="noopener noreferrer">GitHub 專案入口</a>
         <div className="prefBox">
           {(
@@ -699,9 +697,9 @@ function Detail({ ctx, t }: { ctx: Context; t: Job }) {
             ) : t.mode === "chat" ? (
               <>
                 <p className="hint">
-                  在 ChatGPT 送出指令後才會開始。請先在 ChatGPT 連接「Loft AI
-                  辦公室」，完成後會自動同步成果。
+                  開啟 ChatGPT 並送出一次任務指令，團隊將接力工作並同步成果 （不需 API 金鑰）。
                 </p>
+                {localIssue.startsWith(t.id+"|")&&<p className="hint">{localIssue.slice(t.id.length+1)}</p>}
                 <div className="buttons duo">
                   <a
                     target="_blank"
@@ -712,7 +710,7 @@ function Detail({ ctx, t }: { ctx: Context; t: Job }) {
                     }
                   >
                     <MessageCircle size={18} />
-                    開啟 ChatGPT
+                    開始 ChatGPT 團隊
                   </a>
                   <button className="secondary" onClick={() => copy(prompt)}>
                     <Copy size={16} />
@@ -735,7 +733,7 @@ function Detail({ ctx, t }: { ctx: Context; t: Job }) {
                 {islocal ? <div className="working"><LoaderCircle size={18} className="spin"/>{progress}<button className="secondary" onClick={stop}>停止後續</button></div> : <>
                   <p className="hint">每次完成的階段會存入雲端。可從中斷的位置繼續。</p>
                   {localIssue.startsWith(t.id+"|") && <p className="warn">{localIssue.slice(t.id.length+1)}</p>}
-                  <ModelSettings p={p} config={ctx.cloud} set={ctx.setCloud}/>
+                  <p className="hint">系統自動選擇可用模型，無需輸入金鑰。</p>
                   <button className="primary wide" disabled={busy||!!running||!!(t.lease&&t.lease.until>Date.now())} onClick={()=>run(t)}><Play size={16}/>{t.lease&&t.lease.until>Date.now()?"另一個請求正在執行":t.step?"繼續執行專案":"開始多模型 AI"}</button>
                 </>}
               </>
@@ -763,7 +761,7 @@ function Detail({ ctx, t }: { ctx: Context; t: Job }) {
                       onClick={() => run(t)}
                     >
                       <Play size={16} />
-                      {running ? "本機正在執行其他任務" : "執行本機 AI"}
+                      {running ? "本機正在執行其他任務" : "繼續多模型 AI"}
                     </button>
                   </>
                 )}
@@ -1315,7 +1313,7 @@ export function Meeting({ ctx }: Props) {
           </div>
           <div className="meetChoosing">
             <Modes value={mode} onChange={change} />
-              {mode==="cloud"&&<ModelSettings p={p} config={ctx.cloud} set={ctx.setCloud}/>}
+              {mode==="cloud"&&<p className="hint">系統自動選擇可用模型，無需輸入金鑰。</p>}
             <button
               className="primary"
               type="submit"

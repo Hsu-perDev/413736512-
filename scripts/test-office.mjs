@@ -149,7 +149,14 @@ console.log(
 
 // Execute all six project stages against mocked provider HTTP responses.
 // Confirm that the stage, identity, key, and provider format are enforced.
+const missing=await cloud.GET(new Request("https://loft.test/api/cloud",{headers:{"oai-authenticated-user-id":"owner"}}));
+assert.deepEqual(await missing.json(),{providers:[]});
 const stages=[];
+Object.assign(globalThis.fixture,{
+ LOFT_OPENAI_KEY:"test-openai",LOFT_ANTHROPIC_KEY:"test-anthropic",LOFT_GEMINI_KEY:"test-gemini"
+});
+const configured=await cloud.GET(new Request("https://loft.test/api/cloud",{headers:{"oai-authenticated-user-id":"owner"}}));
+assert.deepEqual(await configured.json(),{providers:["openai","anthropic","gemini"]});
 let simulateError=false;
 globalThis.fetch=async (url, options)=>{
   const body=JSON.parse(options.body);
@@ -173,7 +180,7 @@ assert.equal(status,200);
 let project=created.job;
 assert.deepEqual(project.team,[0,1,2,3,4,0]);
 async function step(j,user="owner"){
- const r=await cloud.POST(new Request("https://loft.test/api/cloud",{method:"POST",headers:{"x-loft-action":"1","oai-authenticated-user-id":user},body:JSON.stringify({id:j.id,rev:j.rev,roles:["openai","anthropic","gemini","gemini","openai"],models:{openai:"test-gpt",anthropic:"test-claude",gemini:"test-gemini"},keys:{openai:"test-openai",anthropic:"test-anthropic",gemini:"test-gemini"}})}));
+ const r=await cloud.POST(new Request("https://loft.test/api/cloud",{method:"POST",headers:{"x-loft-action":"1","oai-authenticated-user-id":user},body:JSON.stringify({id:j.id,rev:j.rev,roles:["openai","anthropic","gemini","gemini","openai"],models:{openai:"test-gpt",anthropic:"test-claude",gemini:"test-gemini"},keys:{openai:"ignored-client-key",anthropic:"ignored-client-key",gemini:"ignored-client-key"}})}));
  return [r.status,await r.json()];
 }
 assert.equal((await step(project,"stranger"))[0],404);

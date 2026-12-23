@@ -2739,3 +2739,6 @@ details .textLink {
 .picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 .picker button{width:100%}
 @media(min-width:530px){.picker{grid-template-columns:repeat(4,minmax(0,1fr))}.picker button{font-size:.78rem}}
+
+/* The simplified office offers two execution modes at every viewport. */
+.picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.picker button{font-size:.88rem;justify-content:center;min-height:42px;white-space:nowrap}.picker button:first-child{flex:1}

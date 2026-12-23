@@ -20,8 +20,8 @@ import {
   type Prefs,
   activePerson,
 } from "@/lib/team";
-import { initialCloud, type CloudConfig, providerNames } from "@/lib/cloud";
-import { writeLocal, stopLocal } from "@/lib/local";
+import { initialCloud, type Provider, providerNames } from "@/lib/cloud";
+import { writeLocal, stopLocal, localAvailable, localModelName } from "@/lib/local";
 import { WorkBoard, Panels, Meeting } from "./panels";
 
 const initial: Data = { prefs: defaultPrefs, jobs: [] };
@@ -54,7 +54,7 @@ export default function Page() {
     [progress, report] = useState(""),
     [localIssue, issue] = useState(""),
     [pref, sPref] = useState({ labels: true, sound: false, motion: true }),
-    [cloud, setCloud] = useState<CloudConfig>(initialCloud);
+    [providers, setProviders] = useState<Provider[]|null>(null);
   const counter = useRef(0),
     toastTime = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
     modal = useRef<HTMLDialogElement>(null),
@@ -118,6 +118,7 @@ export default function Page() {
         sPref((q) => ({ ...q, motion: false }));
     } catch {}
     void sync();
+    void fetch("/api/cloud",{cache:"no-store"}).then(r=>r.ok?r.json():Promise.reject()).then(d=>setProviders((d as {providers:Provider[]}).providers)).catch(()=>setProviders(null));
     const ping = () => {
       if (document.visibilityState === "visible") void sync();
     };
@@ -220,25 +221,41 @@ export default function Page() {
     report("正在準備…");
     try {
       if (j.mode === "cloud") {
-        let task=j;
-        while ((task.status === "waiting" || task.status === "active") && !controller.signal.aborted) {
-          const by=activePerson(task);
-          report((task.step+1)+"/"+task.team.length+" · "+p.people[by].name+" · "+providerNames[cloud.roles[by]]);
-          const r=await fetch("/api/cloud",{method:"POST",headers:{"Content-Type":"application/json","x-loft-action":"1"},body:JSON.stringify({id:task.id,rev:task.rev,...cloud}),signal:controller.signal});
-          const d=await r.json() as {job?:Job;error?:string};
-          if(!r.ok||!d.job)throw Error(d.error||"模型執行失敗。");
-          task=d.job;
-          ++counter.current;
-          set(q=>({...q,jobs:[task,...q.jobs.filter(x=>x.id!==task.id)]}));
+        const r=await fetch("/api/cloud",{cache:"no-store",signal:controller.signal});
+        if(!r.ok)throw Error("目前無法確認雲端模型連線，請稍後再試。");
+        const {providers: available}=await r.json() as {providers:Provider[]};
+        setProviders(available);
+        if(available.length){
+          let task=j;
+          while((task.status==="waiting"||task.status==="active")&&!controller.signal.aborted){
+            const by=activePerson(task), preferred=initialCloud.roles[by], provider=available.includes(preferred)?preferred:available[by%available.length];
+            report((task.step+1)+"/"+task.team.length+" · "+p.people[by].name+" · "+providerNames[provider]);
+            const r=await fetch("/api/cloud",{method:"POST",headers:{"Content-Type":"application/json","x-loft-action":"1"},body:JSON.stringify({id:task.id,rev:task.rev}),signal:controller.signal});
+            const d=await r.json() as {job?:Job;error?:string};
+            if(!r.ok||!d.job)throw Error(d.error||"模型執行失敗。");
+            task=d.job;
+            ++counter.current;
+            set(q=>({...q,jobs:[task,...q.jobs.filter(x=>x.id!==task.id)]}));
+          }
+          if(task.status==="review"){toast("專案完整成果已交付，請審核");ring();}
+          return;
         }
-        if(task.status==="review"){toast("專案完整成果已交付，請審核");ring();}
-        return;
+        // No paid credentials are installed. Automatically use two supported device models
+        // or route to ChatGPT while preserving the project and its completed phases.
+        if(j.brief.length>1300 || !(await localAvailable())){
+          if(controller.signal.aborted)return;
+          await commit({op:"mode",id:j.id,rev:j.rev,mode:"chat"});
+          const msg="這台裝置不適合執行本機模型，已保留專案並切換至 ChatGPT。按下方「開始 ChatGPT 團隊」即可接續。";
+          issue(j.id+"|"+msg);toast("已切換至 ChatGPT 協作");return;
+        }
+        if(controller.signal.aborted)return;
+        j=(await commit({op:"mode",id:j.id,rev:j.rev,mode:"local"})).job!;
       }
       if (j.brief.length > 1300)
         throw Error("本機模型一次最多處理 1,300 字，請改用 ChatGPT 協作。");
       let task = (await commit({ op: "begin", id: j.id, rev: j.rev })).job!;
       while (task.status === "active" && !controller.signal.aborted) {
-        const text = await writeLocal(task, p, report, controller.signal);
+        const text = await writeLocal(task, p, (message)=>report((task.step+1)+"/"+task.team.length+" · "+p.people[activePerson(task)].name+" · "+message), controller.signal);
         if (controller.signal.aborted) break;
         task = (
           await commit({
@@ -247,6 +264,7 @@ export default function Page() {
             rev: task.rev,
             text,
             by: activePerson(task),
+            source: localModelName(task),
           })
         ).job!;
       }
@@ -265,12 +283,12 @@ export default function Page() {
       if (j.mode === "cloud") { void sync(); }
       try {
         const current = (await getData()).jobs.find((x) => x.id === j.id);
-        if (current?.mode === "local" && current.status === "active")
+        if (current?.mode === "local" && (current.status === "active"||current.status==="waiting"))
           await commit({
             op: "mode",
             id: j.id,
             rev: current.rev,
-            mode: "local",
+            mode: controller.signal.aborted ? "local" : "chat",
           });
       } catch {}
     } finally {
@@ -308,7 +326,7 @@ export default function Page() {
     stop,
     progress,
     localIssue,
-    cloud, setCloud,
+    providers,
   };
   return (
     <main>

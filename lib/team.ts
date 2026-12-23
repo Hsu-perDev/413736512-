@@ -89,7 +89,7 @@ export type Person = Prefs["people"][number];
 export const modes = {
   chat: "ChatGPT 協作",
   cloud: "多模型 AI",
-  local: "本機 AI",
+  local: "多模型 AI（裝置）",
   manual: "手動記錄",
 };
 export function activePerson(t: Job) {
@@ -137,4 +137,4 @@ export const projectTeam = [0, 1, 2, 3, 4, 0];
 export const copyTaskPrompt = (t: Job) =>
   "請使用「Loft AI 辦公室」的 get_loft_task 工具開啟任務 " +
   t.id +
-  "，以 begin_loft_task 標記開始，按成員順序完成工作。每次用 submit_loft_work 交回當前成員的成果，再讀取下一位的指示，直到狀態為 review。若無法連接工具，請直接告訴我。";
+  "，以 begin_loft_task 標記開始，按成員順序完成工作。每次用 submit_loft_work 交回當前成員的成果，再讀取下一位的指示，直到狀態為 review。不要在成員之間停下等待我確認；只有成功交件後才停止。若無法連接工具，請直接告訴我。";
