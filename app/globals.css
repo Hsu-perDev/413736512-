@@ -2854,3 +2854,9 @@ dialog.detail {width:min(850px,calc(100vw - 28px));max-width:850px;}
 .ticket-progress{height:7px;border-radius:8px;background:#e6eee8;margin:9px 0 14px;position:relative}.ticket-progress i{display:block;background:#0b9471;border-radius:8px;height:100%}.ticket-progress span{font-size:.69rem;position:absolute;right:0;top:8px;color:#567266}
 .office-project{padding:14px!important;display:flex;flex-direction:column;text-align:left;width:100%;gap:8px}.office-project-head{display:flex;align-items:center;gap:5px;color:#396651;font-size:.8rem}.office-project-head .state{margin-left:auto}.office-project strong{font-size:.94rem}.office-project small{color:#60776a;font-size:.74rem;display:flex;justify-content:space-between}
 @media(max-width:650px){dialog.detail{width:100%;max-width:100%}.project-outputs{padding:12px}.design-grid{grid-template-columns:1fr}.studio-heading{align-items:flex-start;flex-wrap:wrap}.exhibition-example img{width:80px;height:104px}.flow-avatars b{font-size:.71rem}.flow-avatars small{font-size:.65rem}}
+.exhibition-example{justify-content:flex-start;white-space:normal;min-width:0}
+.exhibition-example img{flex:0 0 100px;min-width:100px}
+.exhibition-example>span{white-space:normal;min-width:0;overflow-wrap:anywhere}
+.exhibition-example small{white-space:normal}
+.art-upload input[hidden]{display:none!important}
+@media(max-width:650px){.exhibition-example img{flex-basis:80px;min-width:80px}}

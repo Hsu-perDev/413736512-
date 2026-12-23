@@ -90,5 +90,5 @@ export function ProjectOutputs({job,prefs,onRefresh,toast}:{job:Job;prefs:Prefs;
 }
 export const exhibitionBrief="規劃一場教育科技學系畢業展覽，從企劃發想、觀眾與策展定位、展場動線與互動設計，到視覺主題、主視覺海報與社群素材、宣傳文案、執行時程、預算假設、風險及完整驗收清單。主視覺需具備抽象藝術與商業設計質感。請團隊提出可直接使用的實際成品，未確認場地、日期、經費請列為待確認。";
 export function ExhibitionExample({onSelect}:{onSelect:()=>void}){
- return <button type="button" className="exhibition-example" onClick={onSelect}><img src="/images/exhibition-example.webp" alt="虛構教育科技畢業展的 AI 生圖示範主視覺"/><span><strong><Sparkles size={17}/> 畢業展覽範例</strong><small>帶入策展、展場、視覺及宣傳需求，建立自己的專案。左圖為示範主視覺，不是本次專案成果。</small><em>帶入範例</em></span></button>
+ return <button type="button" className="exhibition-example" onClick={onSelect}><img src="/images/exhibition-example.webp" alt="虛構教育科技畢業展的 AI 生圖示範主視覺"/><span><strong><Sparkles size={17}/> 畢業展覽範例</strong><small>帶入策展、展場、主視覺及宣傳需求。圖像為 AI 生圖示範，並非你的專案成果。</small><em>帶入範例</em></span></button>
 }

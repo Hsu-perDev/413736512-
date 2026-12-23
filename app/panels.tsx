@@ -625,6 +625,11 @@ function Detail({ ctx, t }: { ctx: Context; t: Job }) {
       .filter((n) => n.kind !== "event")
       .map((n) => (p.people[n.by]?.name || p.me) + "　" + n.text)
       .join("\n");
+  const projectProgress = t.project && <div className="projectPreview">
+          <div className="fieldhead"><b>專案進度</b><span>{pending?t.step:t.team.length}/{t.team.length} 完成</span></div>
+          <div className="projectTrack"><i style={{width:((pending?t.step:t.team.length)/t.team.length*100)+"%"}}/></div>
+          {t.team.map((i,n)=><div key={n} className={"projectStep "+(pending&&n===t.step?"stepCurrent":"")}><span className="stepNo">{n<t.step||!pending?<Check size={14}/>:n+1}</span><Face i={i} size={30}/><span><b>{p.people[i].name}</b><small>{n===0?"規劃與派工":n===t.team.length-1?"品質審核與整合":p.people[i].role}</small></span><em>{n<t.step||!pending?"已交件":n===t.step?"目前階段":"等待交接"}</em></div>)}
+        </div>;
   return (
     <>
       <Header ctx={ctx} title={t.meeting ? "會議詳情" : t.project ? "專案工作台" : "任務詳情"} />
@@ -649,11 +654,7 @@ function Detail({ ctx, t }: { ctx: Context; t: Job }) {
           </div>
         </div>
         {t.title !== t.brief && <div className="brief">{t.brief}</div>}
-        {t.project && <div className="projectPreview">
-          <div className="fieldhead"><b>專案進度</b><span>{pending?t.step:t.team.length}/{t.team.length} 完成</span></div>
-          <div className="projectTrack"><i style={{width:((pending?t.step:t.team.length)/t.team.length*100)+"%"}}/></div>
-          {t.team.map((i,n)=><div key={n} className={"projectStep "+(pending&&n===t.step?"stepCurrent":"")}><span className="stepNo">{n<t.step||!pending?<Check size={14}/>:n+1}</span><Face i={i} size={30}/><span><b>{p.people[i].name}</b><small>{n===0?"規劃與派工":n===t.team.length-1?"品質審核與整合":p.people[i].role}</small></span><em>{n<t.step||!pending?"已交件":n===t.step?"目前階段":"等待交接"}</em></div>)}
-        </div>}
+        {!pending&&projectProgress}
         {!pending&&(t.project||t.attachments?.length||projectDesigns(t).length) ? <ProjectOutputs job={t} prefs={p} onRefresh={ctx.sync} toast={toast}/> : null}
         {t.result && !pending && (
           <div>
@@ -808,6 +809,7 @@ function Detail({ ctx, t }: { ctx: Context; t: Job }) {
             )}
           </div>
         )}
+        {pending&&projectProgress}
         {pending&&(t.project||t.attachments?.length||projectDesigns(t).length) ? <ProjectOutputs job={t} prefs={p} onRefresh={ctx.sync} toast={toast}/> : null}
         {copyText && (
           <label className="field">
@@ -864,7 +866,7 @@ function Detail({ ctx, t }: { ctx: Context; t: Job }) {
           </div>
         )}
         {t.notes.length > 0 && (
-          <details className="notes" open={pending || undefined}>
+          <details className="notes" open={(pending&&!t.project) || undefined}>
             <summary>工作紀錄（{t.notes.length}）</summary>
             {t.notes.map((n, i) => (
               <div className="note" key={i}>
